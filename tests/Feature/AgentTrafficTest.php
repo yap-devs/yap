@@ -7,6 +7,7 @@ use App\Models\TrafficRecord;
 use App\Models\User;
 use App\Models\UserStat;
 use App\Services\TrafficAggregationService;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 
@@ -74,6 +75,18 @@ test('hourly aggregation catches up and does not charge again', function () {
         ->and(UserStat::first()->created_at->equalTo($hour))->toBeTrue()
         ->and($this->user->fresh()->traffic_uplink)->toBe(126)
         ->and(TrafficBatch::first()->aggregated_at)->not->toBeNull();
+});
+
+test('traffic aggregation can resume within the hour when a previous run leaves a backlog', function () {
+    $schedule = app(Schedule::class);
+    $aggregation = collect($schedule->events())->firstWhere('description', 'nodes:aggregate-traffic');
+    $hour = now()->startOfHour();
+
+    $this->travelTo($hour);
+    expect($aggregation->isDue(app()))->toBeTrue();
+
+    $this->travelTo($hour->copy()->addMinutes(5));
+    expect($aggregation->isDue(app()))->toBeTrue();
 });
 
 test('retention purges only aggregated details and keeps deduplication receipts', function () {

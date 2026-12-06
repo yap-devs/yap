@@ -19,7 +19,7 @@ class TrafficAggregationService
             while (microtime(true) < $deadline) {
                 $count = DB::transaction(function () use ($cutoff): int {
                     $batches = TrafficBatch::whereNull('aggregated_at')->where('received_at', '<', $cutoff)
-                        ->orderBy('id')->limit(20)->lockForUpdate()->get();
+                        ->orderBy('received_at')->orderBy('id')->limit(20)->lockForUpdate()->get();
                     if ($batches->isEmpty()) {
                         return 0;
                     }

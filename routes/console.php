@@ -47,7 +47,7 @@ Schedule::command('app:package-low-traffic-notification-command')
     ->withoutOverlapping(120);
 
 Schedule::command('nodes:aggregate-traffic')
-    ->hourly()
+    ->everyFiveMinutes()
     ->timezone($timezone)
     ->withoutOverlapping(10);
 
