@@ -274,3 +274,30 @@ test('uuid rotation clears fixed subscription caches before async rebuild', func
         ->and(Cache::has($clash_key))->toBeFalse()
         ->and(Cache::has($universal_key))->toBeFalse();
 });
+
+test('both subscription formats advertise additional entries for eligible routes', function () {
+    $user = User::factory()->create(['balance' => 1, 'uuid' => (string) Str::uuid()]);
+    $route = NodeRoute::factory()->create(['enabled' => true, 'rate' => 1.8, 'for_low_priority' => false]);
+    $path = tempnam(sys_get_temp_dir(), 'subscription-entries-');
+    config(['subscription.route_entries_path' => $path]);
+
+    try {
+        file_put_contents($path, '{}');
+        $service = app(SubscriptionService::class);
+        $service->warmCache($user);
+        file_put_contents($path, json_encode([$route->id => [
+            ['name' => 'Singapore', 'server' => 'sg.example.test', 'port' => 12345],
+        ]], JSON_THROW_ON_ERROR));
+
+        $clash = Yaml::parse($service->content($user, SubscriptionService::FORMAT_CLASH));
+        expect($clash['proxies'][1])->toMatchArray(['name' => 'Singapore[1.8x]', 'server' => 'sg.example.test', 'port' => 12345, 'uuid' => $user->uuid]);
+        $links = explode("\n", trim(base64_decode($service->content($user, SubscriptionService::FORMAT_UNIVERSAL))));
+        $alias = json_decode(base64_decode(Str::after($links[1], 'vmess://')), true);
+        expect($alias)->toMatchArray(['ps' => 'Singapore[1.8x]', 'add' => 'sg.example.test', 'port' => '12345', 'id' => $user->uuid]);
+
+        $route->update(['enabled' => false]);
+        expect(Yaml::parse($service->content($user, SubscriptionService::FORMAT_CLASH))['proxies'])->toBeEmpty();
+    } finally {
+        unlink($path);
+    }
+});

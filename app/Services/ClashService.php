@@ -53,19 +53,24 @@ readonly class ClashService
     public function proxies(?iterable $routes = null): array
     {
         $routes ??= app(SubscriptionService::class)->serversFor($this->user);
+        $entries_path = config('subscription.route_entries_path', storage_path('app/private/subscription-route-entries.json'));
+        $route_entries = is_file($entries_path) ? json_decode(File::get($entries_path), true, flags: JSON_THROW_ON_ERROR) : [];
         $proxies = [];
         /** @var NodeRoute $route */
         foreach ($routes as $route) {
             $rate = rtrim(rtrim($route->rate, '0'), '.');
-            $proxies[] = [
-                'name' => "$route->name[{$rate}x]",
-                'type' => 'vmess',
-                'server' => $route->server,
-                'port' => $route->port,
-                'uuid' => $this->user->uuid,
-                'alterId' => 0,
-                'cipher' => 'auto',
-            ];
+            $entries = [$route->only(['name', 'server', 'port']), ...($route_entries[$route->id] ?? [])];
+            foreach ($entries as $entry) {
+                $proxies[] = [
+                    'name' => "{$entry['name']}[{$rate}x]",
+                    'type' => 'vmess',
+                    'server' => $entry['server'],
+                    'port' => $entry['port'],
+                    'uuid' => $this->user->uuid,
+                    'alterId' => 0,
+                    'cipher' => 'auto',
+                ];
+            }
         }
 
         return $proxies;
