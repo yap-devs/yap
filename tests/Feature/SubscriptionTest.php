@@ -301,3 +301,42 @@ test('both subscription formats advertise additional entries for eligible routes
         unlink($path);
     }
 });
+
+test('both subscription formats fall back to the original entry when additional entries are invalid', function (string $invalid_entries) {
+    $user = User::factory()->create(['balance' => 1]);
+    $route = NodeRoute::factory()->create([
+        'enabled' => true,
+        'name' => 'Tokyo',
+        'server' => 'tokyo.example.test',
+        'port' => 443,
+        'rate' => 1.8,
+    ]);
+    $path = tempnam(sys_get_temp_dir(), 'subscription-entries-');
+    config(['subscription.route_entries_path' => $path]);
+
+    try {
+        file_put_contents($path, json_encode([$route->id => [
+            ['name' => 'Singapore', 'server' => 'sg.example.test', 'port' => 12345],
+        ]], JSON_THROW_ON_ERROR));
+        $service = app(SubscriptionService::class);
+        $service->warmCache($user);
+
+        file_put_contents($path, str_replace('ROUTE_ID', (string) $route->id, $invalid_entries));
+
+        $clash = Yaml::parse($service->content($user, SubscriptionService::FORMAT_CLASH));
+        expect($clash['proxies'])->toHaveCount(1)
+            ->and($clash['proxies'][0])->toMatchArray(['name' => 'Tokyo[1.8x]', 'server' => 'tokyo.example.test', 'port' => 443]);
+
+        $links = explode("\n", trim(base64_decode($service->content($user, SubscriptionService::FORMAT_UNIVERSAL))));
+        $proxy = json_decode(base64_decode(Str::after($links[0], 'vmess://')), true);
+        expect($links)->toHaveCount(1)
+            ->and($proxy)->toMatchArray(['ps' => 'Tokyo[1.8x]', 'add' => 'tokyo.example.test', 'port' => '443']);
+    } finally {
+        unlink($path);
+    }
+})->with([
+    'invalid JSON' => '{"ROUTE_ID":',
+    'invalid route structure' => '{"ROUTE_ID":{"name":"Singapore","server":"sg.example.test","port":12345}}',
+    'missing server' => '{"ROUTE_ID":[{"name":"Singapore","port":12345}]}',
+    'out-of-range port' => '{"ROUTE_ID":[{"name":"Singapore","server":"sg.example.test","port":65536}]}',
+]);

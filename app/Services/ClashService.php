@@ -4,7 +4,11 @@ namespace App\Services;
 
 use App\Models\NodeRoute;
 use App\Models\User;
+use ErrorException;
+use Illuminate\Contracts\Filesystem\FileNotFoundException;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Validator;
+use JsonException;
 use RuntimeException;
 use Symfony\Component\Yaml\Yaml;
 
@@ -53,8 +57,7 @@ readonly class ClashService
     public function proxies(?iterable $routes = null): array
     {
         $routes ??= app(SubscriptionService::class)->serversFor($this->user);
-        $entries_path = config('subscription.route_entries_path', storage_path('app/private/subscription-route-entries.json'));
-        $route_entries = is_file($entries_path) ? json_decode(File::get($entries_path), true, flags: JSON_THROW_ON_ERROR) : [];
+        $route_entries = $this->additionalRouteEntries();
         $proxies = [];
         /** @var NodeRoute $route */
         foreach ($routes as $route) {
@@ -74,6 +77,43 @@ readonly class ClashService
         }
 
         return $proxies;
+    }
+
+    /**
+     * @return array<int, list<array{name: string, server: string, port: int|string}>>
+     */
+    private function additionalRouteEntries(): array
+    {
+        $path = config('subscription.route_entries_path', storage_path('app/private/subscription-route-entries.json'));
+
+        if (! is_file($path)) {
+            return [];
+        }
+
+        try {
+            $entries = json_decode(File::get($path), true, flags: JSON_THROW_ON_ERROR);
+        } catch (ErrorException|FileNotFoundException|JsonException) {
+            logger()->warning('Unable to read subscription route entries.');
+
+            return [];
+        }
+
+        $validator = Validator::make(['routes' => $entries], [
+            'routes' => 'present|array',
+            'routes.*' => 'array|list',
+            'routes.*.*' => 'array',
+            'routes.*.*.name' => 'required|string',
+            'routes.*.*.server' => 'required|string',
+            'routes.*.*.port' => 'required|integer|between:1,65535',
+        ]);
+
+        if ($validator->fails()) {
+            logger()->warning('Subscription route entries failed validation.');
+
+            return [];
+        }
+
+        return $entries;
     }
 
     private function customizeConfig(array $config): array
