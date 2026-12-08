@@ -12,6 +12,7 @@ import Pagination from '@/Components/Pagination';
 
 export default function Index({auth, packages, userPackages, historicalPackages}) {
   const [confirmingBuy, setConfirmingBuy] = useState(false);
+  const [selectedPackage, setSelectedPackage] = useState(null);
 
   const statusClasses = {
     active: 'bg-green-100 text-green-800',
@@ -21,13 +22,26 @@ export default function Index({auth, packages, userPackages, historicalPackages}
     disabled: 'bg-gray-100 text-gray-600',
   };
 
+  function openPurchaseConfirmation(packageToBuy) {
+    setSelectedPackage(packageToBuy);
+    setConfirmingBuy(true);
+  }
+
+  function closePurchaseConfirmation() {
+    setConfirmingBuy(false);
+  }
+
   function handleSubmit(e) {
     e.preventDefault();
-    router.visit(route('package.buy', confirmingBuy), {
+    if (!confirmingBuy) {
+      return;
+    }
+
+    router.visit(route('package.buy', selectedPackage.id), {
       method: 'post',
       preserveScroll: true,
     });
-    setConfirmingBuy(false);
+    closePurchaseConfirmation();
   }
 
   const calcPercentageOff = (rawPrice, price) => {
@@ -137,7 +151,7 @@ export default function Index({auth, packages, userPackages, historicalPackages}
                     <td className="px-6 py-4 whitespace-no-wrap text-right text-sm leading-5 font-medium">
                       <button
                         type="button"
-                        onClick={() => setConfirmingBuy(_package.id)}
+                        onClick={() => openPurchaseConfirmation(_package)}
                         className="inline-flex items-center px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition duration-200"
                       >
                         {trans('common.buy')}
@@ -217,14 +231,14 @@ export default function Index({auth, packages, userPackages, historicalPackages}
         </div>
       </div>
 
-      <Modal show={confirmingBuy} onClose={() => setConfirmingBuy(false)}>
+      <Modal show={confirmingBuy} onClose={closePurchaseConfirmation}>
         <form className="p-6" onSubmit={handleSubmit}>
           <h2 className="text-lg font-medium text-gray-900">{trans('package.confirm_title')}</h2>
           <p className="mt-1 text-sm text-gray-600">
-            {trans('package.confirm_body', {amount: packages.find(p => p.id === confirmingBuy)?.price})}
+            {selectedPackage && trans('package.confirm_body', {amount: selectedPackage.price})}
           </p>
           <div className="mt-6 flex justify-end">
-            <SecondaryButton onClick={() => setConfirmingBuy(false)}>{trans('common.cancel')}</SecondaryButton>
+            <SecondaryButton onClick={closePurchaseConfirmation}>{trans('common.cancel')}</SecondaryButton>
             <PrimaryButton className="ms-3">{trans('common.buy')}</PrimaryButton>
           </div>
         </form>
